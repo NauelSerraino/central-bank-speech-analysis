@@ -37,6 +37,9 @@ SUBPERIODS = {
     "2013-2019": (2013, 2019),   # low-rate period
     "2020-2025": (2020, 2025),   # COVID and inflation surge
 }
+WINDOW     = 5                   # moving-window length in years (Reviewer 2, R3 point 4)
+KEY_TOPICS = ["Industries", "Fiscal Policy", "International Trade", "Climate Change",
+              "Financial Markets", "Interest Rates"]   # topics discussed in Section 4.2
 
 TOPIC_COLORS = {
     "Interest Rates":      "#1f77b4",
@@ -145,8 +148,87 @@ def save_subperiod_divergence(region_distances):
     out.to_csv(os.path.join(FIG_DIR, "subperiod_divergence.csv"))
 
     rho = means.drop(columns="full").corrwith(means["full"], method="spearman")
+    tau = means.drop(columns="full").corrwith(means["full"], method="kendall")   # tau-b
     logger.info("Divergence rank by sub-period (1 = most divergent):\n" + ranks.to_string())
     logger.info("Spearman rho vs full-sample ranking:\n" + rho.round(3).to_string())
+    logger.info("Kendall tau-b vs full-sample ranking:\n" + tau.round(3).to_string())
+
+    periods = list(SUBPERIODS)
+    header = " & ".join(rf"\textbf{{{p.replace('-', '--')}}}" for p in periods)
+    lines = [
+        r"\begin{table}[h!]",
+        r"    \centering",
+        r"    \caption{Rank of ECB--Fed semantic divergence by sub-period (1 = most divergent), based on "
+        r"the mean of the yearly cosine distances between topic centroids within each sub-period. The "
+        r"last two rows report the rank correlation of each sub-period ranking with the full-sample ranking.}",
+        r"    \label{tab:subperiods}",
+        r"    \begin{tabular}{l " + "r " * (len(periods) + 1) + "}",
+        r"        \hline",
+        rf"        \textbf{{Topic}} & {header} & \textbf{{Full sample}} \\",
+        r"        \hline",
+    ]
+    for topic, row in ranks.iterrows():
+        lines.append(f"        {topic} & " + " & ".join(str(v) for v in row) + r" \\")
+    lines.append(r"        \hline")
+    for name, corr in [(r"Spearman $\rho$ vs full sample", rho), (r"Kendall $\tau_b$ vs full sample", tau)]:
+        lines.append(f"        {name} & " + " & ".join(f"{corr[p]:.2f}" for p in periods) + r" & -- \\")
+    lines += [r"        \hline", r"    \end{tabular}", r"\end{table}"]
+    path = os.path.join(FIG_DIR, "tab_subperiods.tex")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    logger.info(f"LaTeX table saved: {path}")
+
+
+def save_rolling_divergence(region_distances, width=WINDOW):
+    """Same check as save_subperiod_divergence on moving windows of `width` years, shifted
+    by one year: per window, divergence rank of each topic and rank correlation with the
+    full-sample ranking (Reviewer 2, R3 point 4)."""
+    years = sorted(region_distances["year"].astype(int).unique())
+    full  = region_distances.groupby("topic")["cosine_distance"].mean()
+    ranks, stats = {}, []
+    for start in range(years[0], years[-1] - width + 2):
+        end   = start + width - 1
+        label = f"{start}–{str(end)[2:]}"
+        m = (region_distances[region_distances["year"].between(start, end)]
+             .groupby("topic")["cosine_distance"].mean())
+        ranks[label] = m.rank(ascending=False).astype(int)
+        stats.append({"window": label, "start": start, "end": end,
+                      "spearman": m.corr(full[m.index], method="spearman"),
+                      "kendall":  m.corr(full[m.index], method="kendall")})
+    ranks = pd.DataFrame(ranks).loc[full.sort_values(ascending=False).index]
+    stats = pd.DataFrame(stats).set_index("window")
+    pd.concat([stats, ranks.T.add_prefix("rank_")], axis=1).round(4).to_csv(
+        os.path.join(FIG_DIR, "rolling_divergence.csv"))
+
+    bottom_two = (ranks.loc[["Interest Rates", "Financial Markets"]] >= len(ranks) - 1).all().sum()
+    logger.info(f"{width}-year moving windows ({len(stats)}): "
+                f"Spearman rho {stats['spearman'].min():.2f}–{stats['spearman'].max():.2f} "
+                f"(median {stats['spearman'].median():.2f}), "
+                f"Kendall tau-b {stats['kendall'].min():.2f}–{stats['kendall'].max():.2f} "
+                f"(median {stats['kendall'].median():.2f})")
+    logger.info(f"Interest Rates and Financial Markets are the two least divergent topics "
+                f"in {bottom_two} of {len(stats)} windows")
+    logger.info("Divergence rank per window (1 = most divergent):\n" + ranks.to_string())
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 9), sharex=True,
+                                   gridspec_kw={"height_ratios": [1, 1.6]})
+    x = np.arange(len(stats))
+    ax1.plot(x, stats["spearman"], marker="o", color="#1f77b4", label=r"Spearman $\rho$")
+    ax1.plot(x, stats["kendall"],  marker="s", color="#ff7f0e", label=r"Kendall $\tau_b$")
+    ax1.set_ylim(0, 1.02)
+    ax1.set_ylabel("Correlation with\nfull-sample ranking")
+    ax1.legend(loc="lower right")
+    ax1.set_title(f"ECB–Fed divergence ranking on {width}-year moving windows")
+    for topic in KEY_TOPICS:
+        ax2.plot(x, ranks.loc[topic], marker="o", markersize=4, color=TOPIC_COLORS[topic], label=topic)
+    ax2.set_ylim(len(ranks) + 0.5, 0.5)                        # rank 1 (most divergent) on top
+    ax2.set_yticks(range(1, len(ranks) + 1))
+    ax2.set_ylabel("Divergence rank\n(1 = most divergent)")
+    ax2.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=9)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(stats.index, rotation=45, ha="right")
+    ax2.set_xlabel("Window")
+    save_fig("rolling_divergence")
 
 
 def prepare_topics_df(df):
@@ -511,6 +593,7 @@ if __name__ == "__main__":
     ranking = region_distances.groupby("topic")["cosine_distance"].mean().sort_values(ascending=False)
     logger.info("Mean ECB–Fed cosine distance per topic:\n" + ranking.to_string())
     save_subperiod_divergence(region_distances)
+    save_rolling_divergence(region_distances)
     for mode in ["per_topic", "per_year", "global"]:
         plot_inter_distances(region_distances, mode)
 
