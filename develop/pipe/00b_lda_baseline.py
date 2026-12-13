@@ -304,22 +304,11 @@ def save_latex(summary, runs):
         lines.append(f"{row_labels[m]} & " + " & ".join(cells) + r" \\")
     lines += [
         r"\bottomrule", r"\end{tabular}",
-        r"\caption{Topic quality comparison between BERTopic and LDA (same corpus). Values are means "
-        r"over five random seeds (1, 42, 456, 789, 1000) $\pm$ the half-width of the 95\% confidence "
-        r"interval (t distribution). Bold marks the better method where the difference between the two "
-        r"methods is significant at the 5\% level (Welch t-test over the five seeds). "
-        rf"LDA is trained with $K={K_TOPICS}$ topics, the number of thematic categories used in the paper. "
-        r"For BERTopic, $K$ is the number of categories that receive at least one topic in a run "
-        rf"({K_TOPICS} in the production run). "
-        r"$C_v$ and NPMI measure token co-occurrence coherence and inherently favour bag-of-words "
-        r"models such as LDA. Embedding coherence is the mean pairwise cosine similarity of topic "
-        r"word vectors in the TWEC compass space, the same embedding space used in the paper. "
-        r"Diversity is the fraction of unique words across all topic word lists. "
-        r"Uniqueness is the mean fraction of each topic's words that appear in no other topic. "
-        r"Overlap is the mean Jaccard similarity between topic pairs (lower = more distinct). "
-        r"DB is the Davies-Bouldin index \citep{davies1979cluster} computed with cosine distance in "
-        r"the TWEC compass space (lower = better-separated topics). "
-        r"Higher values are better for all metrics except Overlap and DB.}",
+        r"\caption{Topic quality comparison between BERTopic and LDA (same corpus). Values are means over "
+        r"five random seeds $\pm$ the half-width of the 95\% confidence interval, and bold marks the better "
+        r"model where the difference is significant at the 5\% level. $K$ is the number of topics for LDA and "
+        r"the number of categories receiving at least one topic for BERTopic. Higher values are better for all "
+        r"metrics except Overlap and DB.}",
         r"\label{tab:coherence_comparison}",
         r"\end{table}",
     ]
