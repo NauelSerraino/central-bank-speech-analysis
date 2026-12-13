@@ -194,13 +194,14 @@ def compute_davies_bouldin(emb_df, label_to_words, centroids):
     return float(np.mean(scores)) if scores else 0.0
 
 
-def spearman_matrix(rankings_dict):
-    """Build topic × variant rank matrix and its Spearman correlation matrix."""
+def rank_correlations(rankings_dict):
+    """Build the topic × variant matrix of mean distances and its Spearman rho and
+    Kendall tau-b (pandas' kendall accounts for ties) correlation matrices."""
     all_topics = sorted({t for r in rankings_dict.values() for t in r.index})
     rank_df = pd.DataFrame(
         {k: v.reindex(all_topics) for k, v in rankings_dict.items()}
     )
-    return rank_df, rank_df.corr(method="spearman")
+    return rank_df, rank_df.corr(method="spearman"), rank_df.corr(method="kendall")
 
 
 # ── analysis 1: weighting sensitivity ─────────────────────────────────────────
@@ -226,9 +227,11 @@ def run_weighting_sensitivity(emb, label_to_words):
         db_scores[name]    = compute_davies_bouldin(df, label_to_words, centroids)
         logger.info(f"Scheme '{name}' done. Davies-Bouldin={db_scores[name]:.4f}")
 
-    rank_df, corr = spearman_matrix(rankings)
+    rank_df, corr, kendall = rank_correlations(rankings)
     rank_df.to_csv(os.path.join(OUT_DIR, "weighting_rankings.csv"))
     corr.to_csv(os.path.join(OUT_DIR, "weighting_spearman.csv"))
+    kendall.to_csv(os.path.join(OUT_DIR, "weighting_kendall.csv"))
+    logger.info("Weighting Kendall tau-b matrix:\n" + kendall.to_string())
 
     db_df = pd.Series(db_scores, name="davies_bouldin")
     db_df.to_csv(os.path.join(OUT_DIR, "weighting_davies_bouldin.csv"), header=True)
@@ -367,14 +370,17 @@ def run_twec_stability(label_to_words, count_emb, seeds=None):
         logger.info(f"Seed={seed} top topic: {rankings[seed].index[0]} "
                     f"(dist={rankings[seed].iloc[0]:.4f})")
 
-    rank_df, corr = spearman_matrix(rankings)
+    rank_df, corr, kendall = rank_correlations(rankings)
     rank_df.columns = [f"seed={s}" for s in rank_df.columns]
     rank_df.to_csv(os.path.join(OUT_DIR, "twec_seed_rankings.csv"))
-    corr.index   = [f"seed={s}" for s in corr.index]
-    corr.columns = [f"seed={s}" for s in corr.columns]
+    for m in (corr, kendall):
+        m.index   = [f"seed={s}" for s in m.index]
+        m.columns = [f"seed={s}" for s in m.columns]
     corr.to_csv(os.path.join(OUT_DIR, "twec_seed_stability.csv"))
+    kendall.to_csv(os.path.join(OUT_DIR, "twec_seed_kendall.csv"))
 
     logger.info("TWEC seed Spearman matrix:\n" + corr.to_string())
+    logger.info("TWEC seed Kendall tau-b matrix:\n" + kendall.to_string())
 
     plt.figure(figsize=(6, 5))
     sns.heatmap(corr.astype(float), annot=True, fmt=".3f",
@@ -382,7 +388,7 @@ def run_twec_stability(label_to_words, count_emb, seeds=None):
     plt.title("Spearman ρ of topic divergence rankings across TWEC seeds")
     save_fig("twec_seed_stability")
 
-    return corr
+    return corr, kendall
 
 
 # ── analysis 4: TWEC hyperparameter stability ─────────────────────────────────
@@ -424,13 +430,17 @@ def run_twec_hp_stability(label_to_words, count_emb):
     # Vary window, size fixed at 100
     rankings_window = {f"window={w}": _get_ranking(100, w) for w in TWEC_HP_WINDOWS}
 
-    _, corr_size = spearman_matrix(rankings_size)
+    _, corr_size, kendall_size = rank_correlations(rankings_size)
     corr_size.to_csv(os.path.join(OUT_DIR, "twec_hp_size_stability.csv"))
+    kendall_size.to_csv(os.path.join(OUT_DIR, "twec_hp_size_kendall.csv"))
     logger.info("TWEC size Spearman matrix:\n" + corr_size.to_string())
+    logger.info("TWEC size Kendall tau-b matrix:\n" + kendall_size.to_string())
 
-    _, corr_window = spearman_matrix(rankings_window)
+    _, corr_window, kendall_window = rank_correlations(rankings_window)
     corr_window.to_csv(os.path.join(OUT_DIR, "twec_hp_window_stability.csv"))
+    kendall_window.to_csv(os.path.join(OUT_DIR, "twec_hp_window_kendall.csv"))
     logger.info("TWEC window Spearman matrix:\n" + corr_window.to_string())
+    logger.info("TWEC window Kendall tau-b matrix:\n" + kendall_window.to_string())
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     sns.heatmap(corr_size.astype(float), annot=True, fmt=".3f",
@@ -442,7 +452,50 @@ def run_twec_hp_stability(label_to_words, count_emb):
     ax2.set_title("Spearman ρ across context windows\n(size=100 fixed)")
 
     save_fig("twec_hp_stability")
-    return corr_size, corr_window
+    return {"size": (corr_size, kendall_size), "window": (corr_window, kendall_window)}
+
+
+def save_twec_stability_table(seed_corr, hp_corr):
+    """Table A1: min and median over pairs of variants of Spearman rho and Kendall tau-b."""
+    def pairs(m):
+        v = m.values.astype(float)
+        return v[np.triu_indices(len(v), k=1)]
+
+    analyses = [
+        ("Seed stability", "1, 42, 456, 789, 1000",         seed_corr),
+        ("Embedding size", r"50, 100, 200 (window$=5$)",     hp_corr["size"]),
+        ("Context window", r"3, 5, 10 (size$=100$)",         hp_corr["window"]),
+    ]
+    rows = []
+    for name, variants, (rho, tau) in analyses:
+        rows.append({"analysis": name, "variants": variants,
+                     "rho_min": pairs(rho).min(), "rho_median": np.median(pairs(rho)),
+                     "tau_min": pairs(tau).min(), "tau_median": np.median(pairs(tau))})
+    table = pd.DataFrame(rows)
+    table.round(3).to_csv(os.path.join(OUT_DIR, "twec_stability_summary.csv"), index=False)
+    logger.info("TWEC stability (min / median over pairs):\n" + table.round(3).to_string(index=False))
+
+    lines = [
+        r"\begin{table}[h!]",
+        r"    \centering",
+        r"    \caption{TWEC stability analysis. Spearman $\rho$ and Kendall $\tau_b$ of topic divergence "
+        r"rankings across random seeds, embedding sizes, and context windows, minimum and median over "
+        r"pairs of variants. The production model uses seed$=1$, size$=100$, window$=5$.}",
+        r"    \label{tab:twec_stability}",
+        r"    \begin{tabular}{l l c c c c}",
+        r"        \hline",
+        r"        \textbf{Analysis} & \textbf{Variants tested} & \textbf{Min $\rho$} & \textbf{Median $\rho$} "
+        r"& \textbf{Min $\tau_b$} & \textbf{Median $\tau_b$} \\",
+        r"        \hline",
+    ]
+    for r in rows:
+        lines.append(f"        {r['analysis']} & {r['variants']} & {r['rho_min']:.3f} & {r['rho_median']:.3f} "
+                     f"& {r['tau_min']:.3f} & {r['tau_median']:.3f} \\\\")
+    lines += [r"        \hline", r"    \end{tabular}", r"\end{table}"]
+    path = os.path.join(OUT_DIR, "tab_twec_stability.tex")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    logger.info(f"LaTeX table saved: {path}")
 
 
 # ── main ───────────────────────────────────────────────────────────────────────
@@ -482,6 +535,7 @@ if __name__ == "__main__":
     # ── 3. TWEC hyperparameter stability ──────────────────────────────────────
     logger.info("─── Analysis 3: TWEC hyperparameter stability ───")
     logger.info(f"Sizes to test: {TWEC_HP_SIZES} (window=5); windows to test: {TWEC_HP_WINDOWS} (size=100).")
-    hp_corr_size, hp_corr_window = run_twec_hp_stability(base_l2w, emb)
+    hp_corr = run_twec_hp_stability(base_l2w, emb)
+    save_twec_stability_table(twec_corr, hp_corr)
 
     logger.info(f"All outputs saved to {OUT_DIR}")
