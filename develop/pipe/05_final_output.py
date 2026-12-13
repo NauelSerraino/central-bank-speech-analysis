@@ -31,6 +31,13 @@ EPISODES = {
     "Infl. Surge":     (2021, "#2ca02c"),
 }
 
+SUBPERIODS = {
+    "2000-2007": (2000, 2007),   # pre-GFC
+    "2008-2012": (2008, 2012),   # GFC and euro-area crisis
+    "2013-2019": (2013, 2019),   # low-rate period
+    "2020-2025": (2020, 2025),   # COVID and inflation surge
+}
+
 TOPIC_COLORS = {
     "Interest Rates":      "#1f77b4",
     "Inflation":           "#d62728",
@@ -121,6 +128,25 @@ def save_label_coverage(df):
     logger.info(f"Noise share: {shares.loc['All', 'noise']:.1%} | "
                 f"unlabeled (of clustered): {shares.loc['All', 'unlabeled_of_clustered']:.1%} | "
                 f"unlabeled topics: {topic_label['label'].isna().sum()}/{len(topic_label)}")
+
+
+def save_subperiod_divergence(region_distances):
+    """Mean ECB-Fed distance and divergence rank per topic, by sub-period and full sample."""
+    means = pd.DataFrame({
+        name: region_distances[region_distances["year"].between(lo, hi)]
+                .groupby("topic")["cosine_distance"].mean()
+        for name, (lo, hi) in SUBPERIODS.items()
+    })
+    means["full"] = region_distances.groupby("topic")["cosine_distance"].mean()
+    means = means.sort_values("full", ascending=False)
+    ranks = means.rank(ascending=False).astype(int)   # 1 = most divergent
+
+    out = pd.concat({"mean_distance": means.round(4), "rank": ranks}, axis=1)
+    out.to_csv(os.path.join(FIG_DIR, "subperiod_divergence.csv"))
+
+    rho = means.drop(columns="full").corrwith(means["full"], method="spearman")
+    logger.info("Divergence rank by sub-period (1 = most divergent):\n" + ranks.to_string())
+    logger.info("Spearman rho vs full-sample ranking:\n" + rho.round(3).to_string())
 
 
 def prepare_topics_df(df):
@@ -481,6 +507,7 @@ if __name__ == "__main__":
     region_distances.round({"cosine_distance": 4}).to_csv(os.path.join(FIG_DIR, "distances_ECB_Fed.csv"), index=False)
     ranking = region_distances.groupby("topic")["cosine_distance"].mean().sort_values(ascending=False)
     logger.info("Mean ECB–Fed cosine distance per topic:\n" + ranking.to_string())
+    save_subperiod_divergence(region_distances)
     for mode in ["per_topic", "per_year", "global"]:
         plot_inter_distances(region_distances, mode)
 
