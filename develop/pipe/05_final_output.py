@@ -394,7 +394,9 @@ def plot_unique_words(emb_bertopic):
 
 
 def plot_inter_distances(region_distances, mode="per_topic"):
-    heatmap = region_distances.pivot(index="year", columns="topic", values="cosine_distance").fillna(0)
+    # years are floats in the TWEC table; cast so the axis reads 2005, not 2005.0
+    heatmap = (region_distances.assign(year=region_distances["year"].astype(int))
+               .pivot(index="year", columns="topic", values="cosine_distance").fillna(0))
     if mode == "per_topic":
         heatmap = heatmap.apply(lambda x: (x - x.min()) / (x.max() - x.min()) if x.max() > x.min() else 0, axis=0)
     elif mode == "per_year":
@@ -417,7 +419,8 @@ def plot_inter_distances(region_distances, mode="per_topic"):
 def plot_topic_shifts(shift_df, mode, region, color):
     cmap_map = {"red": "Reds", "blue": "Blues", "orange": "Oranges",
                 "green": "Greens", "purple": "Purples"}
-    heatmap = shift_df.pivot(index="topic", columns="year", values="cosine_distance")
+    heatmap = (shift_df.assign(year=shift_df["year"].astype(int))   # 2005, not 2005.0
+               .pivot(index="topic", columns="year", values="cosine_distance"))
     heatmap = heatmap.apply(
         lambda x: (x - x.min()) / (x.max() - x.min()) if x.max() > x.min() else 0, axis=1
     )
