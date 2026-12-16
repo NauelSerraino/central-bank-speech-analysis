@@ -299,7 +299,7 @@ def save_latex(summary, runs):
         lines.append(f"{row_labels[m]} & " + " & ".join(cells) + r" \\")
     lines += [
         r"\bottomrule", r"\end{tabular}",
-        r"\caption{Topic quality comparison between BERTopic and LDA ($K=11$, same corpus). "
+        r"\caption{Topic quality comparison between BERTopic and LDA ($N=11$, same corpus). "
         r"Values are means over "
         r"five random seeds $\pm$ the half-width of the 95\% confidence interval, and bold marks the better "
         r"model where the difference is significant at the 5\% level. Higher values are better for all "
