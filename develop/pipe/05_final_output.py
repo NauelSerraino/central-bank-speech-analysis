@@ -160,7 +160,7 @@ def save_subperiod_divergence(region_distances):
         r"    \centering",
         r"    \caption{Rank of ECB--Fed semantic divergence by sub-period (1 = most divergent), based on "
         r"the mean of the yearly cosine distances between topic centroids within each sub-period. The "
-        r"last two rows report the rank correlation of each sub-period ranking with the full-sample ranking.}",
+        r"last row reports the rank correlation of each sub-period ranking with the full-sample ranking.}",
         r"    \label{tab:subperiods}",
         r"    \begin{tabular}{l " + "r " * (len(periods) + 1) + "}",
         r"        \hline",
@@ -170,7 +170,7 @@ def save_subperiod_divergence(region_distances):
     for topic, row in ranks.iterrows():
         lines.append(f"        {topic} & " + " & ".join(str(v) for v in row) + r" \\")
     lines.append(r"        \hline")
-    for name, corr in [(r"Spearman $\rho$ vs full sample", rho), (r"Kendall $\tau_b$ vs full sample", tau)]:
+    for name, corr in [(r"Spearman $\rho$ vs full sample", rho)]:
         lines.append(f"        {name} & " + " & ".join(f"{corr[p]:.2f}" for p in periods) + r" & -- \\")
     lines += [r"        \hline", r"    \end{tabular}", r"\end{table}"]
     path = os.path.join(FIG_DIR, "tab_subperiods.tex")
@@ -214,8 +214,7 @@ def save_rolling_divergence(region_distances, width=WINDOW):
                                    gridspec_kw={"height_ratios": [1, 1.6]})
     x = np.arange(len(stats))
     ax1.plot(x, stats["spearman"], marker="o", color="#1f77b4", label=r"Spearman $\rho$")
-    ax1.plot(x, stats["kendall"],  marker="s", color="#ff7f0e", label=r"Kendall $\tau_b$")
-    ax1.set_ylim(0, 1.02)
+    ax1.set_ylim(0.7, 1.0)
     ax1.set_ylabel("Correlation with\nfull-sample ranking")
     ax1.legend(loc="lower right")
     ax1.set_title(f"ECB–Fed divergence ranking on {width}-year moving windows")
