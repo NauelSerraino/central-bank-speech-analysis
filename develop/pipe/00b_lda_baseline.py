@@ -281,10 +281,6 @@ def save_latex(summary, runs):
         bold[m] = better if p < 0.05 else None
         logger.info(f"{m}: Welch p={p:.4f}, better={better}, bold={bold[m]}")
 
-    def k_cell(method):
-        lo, hi = int(summary.loc[method, ("K", "min")]), int(summary.loc[method, ("K", "max")])
-        return str(lo) if lo == hi else f"{lo}--{hi}"
-
     # metrics as rows, methods as columns: seven "mean +- CI" cells do not fit the page width in a row
     row_labels = {"C_v": r"$C_v$", "NPMI": "NPMI", "Emb. coherence": "Embedding coherence",
                   "Diversity": "Diversity", "Uniqueness": "Uniqueness", "Overlap": "Overlap", "DB": "DB"}
@@ -294,7 +290,6 @@ def save_latex(summary, runs):
         r"\begin{tabular}{l" + "c" * len(methods) + "}", r"\toprule",
         "Metric & " + " & ".join(methods) + r" \\",
         r"\midrule",
-        "$K$ & " + " & ".join(k_cell(meth) for meth in methods) + r" \\",
     ]
     for m in METRICS:
         cells = []
@@ -304,10 +299,10 @@ def save_latex(summary, runs):
         lines.append(f"{row_labels[m]} & " + " & ".join(cells) + r" \\")
     lines += [
         r"\bottomrule", r"\end{tabular}",
-        r"\caption{Topic quality comparison between BERTopic and LDA (same corpus). Values are means over "
+        r"\caption{Topic quality comparison between BERTopic and LDA ($K=11$, same corpus). "
+        r"Values are means over "
         r"five random seeds $\pm$ the half-width of the 95\% confidence interval, and bold marks the better "
-        r"model where the difference is significant at the 5\% level. $K$ is the number of topics for LDA and "
-        r"the number of categories receiving at least one topic for BERTopic. Higher values are better for all "
+        r"model where the difference is significant at the 5\% level. Higher values are better for all "
         r"metrics except Overlap and DB.}",
         r"\label{tab:coherence_comparison}",
         r"\end{table}",
