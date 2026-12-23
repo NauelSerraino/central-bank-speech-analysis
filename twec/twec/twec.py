@@ -18,7 +18,7 @@ class TWEC:
     """
     Handles alignment between multiple slices of temporal text
     """
-    def __init__(self, size=100, sg=0, siter=5, diter=5, ns=10, window=5, alpha=0.025,
+    def __init__(self, size=100, sg=0, siter=5, diter=5, ns=10, window=5, alpha=0.025, seed=1,
                             min_count=5, workers=2, test = "test", opath="model", init_mode="hidden"):
         """
 
@@ -48,6 +48,7 @@ class TWEC:
         self.window = window
         self.static_alpha = alpha
         self.dynamic_alpha = alpha
+        self.seed = seed
         self.min_count = min_count
         self.workers = workers
         self.test = test
@@ -103,7 +104,8 @@ class TWEC:
                 negative=self.negative,
                 window=self.window, 
                 min_count=self.min_count, 
-                workers=self.workers
+                workers=self.workers,
+                seed=self.seed
                 )
             model.build_vocab(sentences, trim_rule=self.internal_trimming_rule if self.compass != None else None)
         if self.compass != None:
